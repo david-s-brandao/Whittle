@@ -22,7 +22,7 @@
   }
   // keep the menu inside the window
   const left = $derived(m ? Math.max(8, Math.min(m.x, window.innerWidth - 300)) : 0)
-  const top = $derived(m ? Math.max(8, Math.min(m.y, window.innerHeight - 220)) : 0)
+  const top = $derived(m ? Math.max(8, Math.min(m.y, window.innerHeight - 320)) : 0)
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
@@ -53,7 +53,7 @@
             : ''}"
           onclick={() => run(fn)}
         >
-          <Icon name={icon} size={15} class="mt-0.5 shrink-0 text-muted" />
+          <Icon name={icon} size={15} class="mt-0.5 shrink-0 {danger ? 'text-del' : 'text-muted'}" />
           <span class="min-w-0">
             <span class="block text-[12.5px] font-medium">{title}</span>
             <span class="block text-[11.5px] text-muted">{hint}</span>
@@ -70,7 +70,23 @@
         {@render item('pull', 'Pull', 'Fetch and bring in the upstream branch', () =>
           sync.run('pull'),
         )}
-        {@render item('push', 'Push', 'Upload your commits', () => sync.run('push'))}
+        {#if !m.upstream}
+          {@render item(
+            'cloud',
+            `Publish “${m.name}” to origin`,
+            `Create origin/${m.name} and set upstream (git push -u)`,
+            () => branches.push(m.name, true, false),
+          )}
+        {:else}
+          {@render item('push', 'Push', `Upload commits to ${m.upstream}`, () => sync.run('push'))}
+          {@render item(
+            'alert',
+            'Force push (with lease)…',
+            'Rewrite remote branch safely (--force-with-lease)',
+            () => sync.run('push', true),
+            true,
+          )}
+        {/if}
       {:else}
         {@render item(
           'commit',
@@ -91,6 +107,28 @@
           m.remote ? 'Creates a local tracking branch' : 'Switch to this branch',
           () => branches.checkout(m.name, m.remote),
         )}
+        {#if !m.remote}
+          {#if !m.upstream}
+            {@render item(
+              'cloud',
+              'Publish to origin',
+              `Push & set upstream: origin/${m.name} (git push -u)`,
+              () => branches.push(m.name, true, false),
+            )}
+          {:else}
+            {@render item(
+              'push',
+              'Push to origin',
+              `Upload commits from ${m.name} without switching`,
+              () => branches.push(m.name, false, false),
+            )}
+          {/if}
+        {/if}
+      {/if}
+      {#if !m.remote}
+        {@render item('pencil', 'Rename branch…', 'Change the local branch name', () => {
+          ui.renameBranch = m.name
+        })}
       {/if}
       {@render item('copy', 'Copy name', m.name, () =>
         navigator.clipboard?.writeText(m.name).catch(() => {}),
@@ -100,8 +138,18 @@
         {@render item(
           'trash',
           'Delete branch',
-          'Remove the branch label',
+          'Remove the local branch label',
           () => branches.remove(m.name),
+          true,
+        )}
+      {/if}
+      {#if m.remote}
+        <div class="my-1 border-t border-border"></div>
+        {@render item(
+          'trash',
+          'Delete remote branch…',
+          `Remove ${m.name} from the remote server`,
+          () => branches.deleteRemote(m.name),
           true,
         )}
       {/if}

@@ -951,20 +951,58 @@ fn stash_ref(index: usize) -> String {
     format!("stash@{{{index}}}")
 }
 
+#[derive(serde::Deserialize, Default, Debug, Clone)]
+pub struct StashOptions {
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub include_untracked: bool,
+    #[serde(default)]
+    pub staged_only: bool,
+    #[serde(default)]
+    pub keep_index: bool,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
 /// Stashes local changes (optionally including untracked files). Returns git's confirmation.
 pub fn stash_push(repo: &Path, message: &str, include_untracked: bool) -> Result<String, CliError> {
-    let message = message.trim();
+    stash_push_with(
+        repo,
+        &StashOptions {
+            message: message.to_string(),
+            include_untracked,
+            ..Default::default()
+        },
+    )
+}
+
+/// Stashes local changes with fine-grained options: staged-only (`--staged`), keep-index
+/// (`--keep-index`), untracked (`--include-untracked`), and/or specific file paths.
+pub fn stash_push_with(repo: &Path, o: &StashOptions) -> Result<String, CliError> {
+    let message = o.message.trim();
     let mut args = vec!["stash", "push"];
-    if include_untracked {
-        args.push("--include-untracked");
+    if o.staged_only {
+        args.push("--staged");
+    } else {
+        if o.include_untracked {
+            args.push("--include-untracked");
+        }
+        if o.keep_index {
+            args.push("--keep-index");
+        }
     }
     if !message.is_empty() {
         args.extend(["-m", message]);
     }
+    if !o.paths.is_empty() {
+        args.push("--");
+        args.extend(o.paths.iter().map(String::as_str));
+    }
     let out = run(repo, &args)?;
     if out.contains("No local changes") {
         return Err(CliError::Failed(
-            "Nothing to stash: there are no local changes.".into(),
+            "Nothing to stash: there are no matching local changes.".into(),
         ));
     }
     Ok(out.trim().to_string())
@@ -1244,6 +1282,124 @@ pub fn delete_branch(repo: &Path, name: &str, force: bool) -> Result<String, Cli
     check_name(name)?;
     let out = run(repo, &["branch", if force { "-D" } else { "-d" }, name])?;
     Ok(out.trim().to_string())
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct BatchFailure {
+    pub name: String,
+    pub error: String,
+}
+
+#[derive(serde::Serialize, Debug, Default)]
+pub struct BatchDeleteResult {
+    pub deleted: Vec<String>,
+    pub unmerged: Vec<String>,
+    pub failed: Vec<BatchFailure>,
+}
+
+/// Deletes multiple local branches in one pass, separating unmerged branches from hard failures
+/// so the UI can ask once whether to force-delete the unmerged ones.
+pub fn delete_branches(repo: &Path, names: &[String], force: bool) -> BatchDeleteResult {
+    let mut out = BatchDeleteResult::default();
+    for name in names {
+        match delete_branch(repo, name, force) {
+            Ok(_) => out.deleted.push(name.clone()),
+            Err(e) => {
+                let msg = e.to_string();
+                if !force && msg.contains("not fully merged") {
+                    out.unmerged.push(name.clone());
+                } else {
+                    out.failed.push(BatchFailure {
+                        name: name.clone(),
+                        error: msg,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Renames a local branch from `old_name` to `new_name`.
+pub fn rename_branch(repo: &Path, old_name: &str, new_name: &str) -> Result<(), CliError> {
+    check_name(old_name)?;
+    let new_name = new_name.trim();
+    check_name(new_name)?;
+    run(repo, &["check-ref-format", "--branch", new_name])
+        .map_err(|_| CliError::Failed(format!("“{new_name}” is not a valid branch name.")))?;
+    run(repo, &["branch", "-m", old_name, new_name])
+        .map(|_| ())
+        .map_err(friendly)
+}
+
+/// Pushes a specific local branch to `remote` (defaulting to `origin` or the first remote).
+/// With `set_upstream`, runs `git push -u <remote> refs/heads/<branch>:refs/heads/<branch>`,
+/// publishing branches that do not yet exist on the remote. Works for non-current branches too.
+pub fn push_branch(
+    repo: &Path,
+    branch: &str,
+    remote: Option<&str>,
+    set_upstream: bool,
+    force: bool,
+    on_line: impl FnMut(&str),
+) -> Result<(), SyncError> {
+    check_name(branch).map_err(|e| err("other", &e.to_string(), ""))?;
+    let remote = match remote.filter(|r| !r.is_empty()) {
+        Some(r) => {
+            check_name(r).map_err(|e| err("other", &e.to_string(), ""))?;
+            r.to_string()
+        }
+        None => match crate::git::default_remote(repo)? {
+            Some(r) => r,
+            None => {
+                return Err(err(
+                    "no_remote",
+                    "This repository has no remote. Add one with `git remote add origin <url>` first.",
+                    "",
+                ));
+            }
+        },
+    };
+    let mut args: Vec<String> = vec!["push".into(), "--progress".into()];
+    if set_upstream {
+        args.push("-u".into());
+    }
+    if force {
+        args.push("--force-with-lease".into());
+    }
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    args.push(remote);
+    args.push(refspec);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run_streaming(repo, &refs, on_line) {
+        Ok(_) => Ok(()),
+        Err(CliError::Failed(raw)) => Err(classify(&raw, has_ssh_agent())),
+        Err(e) => Err(err("other", &e.to_string(), "")),
+    }
+}
+
+/// Deletes a remote branch given as `<remote>/<branch>` (e.g. `origin/feature/x`).
+pub fn delete_remote_branch(
+    repo: &Path,
+    remote_branch: &str,
+    on_line: impl FnMut(&str),
+) -> Result<(), SyncError> {
+    check_name(remote_branch).map_err(|e| err("other", &e.to_string(), ""))?;
+    let Some((remote, branch)) = remote_branch.split_once('/') else {
+        return Err(err(
+            "other",
+            &format!("“{remote_branch}” is not a remote branch name (<remote>/<branch>)."),
+            "",
+        ));
+    };
+    check_name(remote).map_err(|e| err("other", &e.to_string(), ""))?;
+    check_name(branch).map_err(|e| err("other", &e.to_string(), ""))?;
+    let args = ["push", "--progress", remote, "--delete", branch];
+    match run_streaming(repo, &args, on_line) {
+        Ok(_) => Ok(()),
+        Err(CliError::Failed(raw)) => Err(classify(&raw, has_ssh_agent())),
+        Err(e) => Err(err("other", &e.to_string(), "")),
+    }
 }
 
 /// Suggests a folder name from a clone URL: `git@host:org/repo.git` -> `repo`.
@@ -3431,5 +3587,141 @@ mod tests {
         // a number that doesn't exist
         let e = checkout_pull(b.path(), 999).unwrap_err();
         assert!(e.message.contains("wasn't found"), "{}", e.message);
+    }
+
+    #[test]
+    fn stash_specific_paths_staged_only_and_keep_index() {
+        let dir = repo();
+        write(&dir, "a.txt", "1\n");
+        write(&dir, "b.txt", "1\n");
+        stage(dir.path(), &s(&["a.txt", "b.txt"])).unwrap();
+        commit(dir.path(), "init", false).unwrap();
+
+        // 1. Stash only specific path (a.txt), leaving b.txt dirty
+        write(&dir, "a.txt", "2\n");
+        write(&dir, "b.txt", "2\n");
+        stash_push_with(
+            dir.path(),
+            &StashOptions {
+                message: "only a".into(),
+                paths: s(&["a.txt"]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let st = work_status(dir.path()).unwrap();
+        assert_eq!(st.unstaged.len(), 1);
+        assert_eq!(st.unstaged[0].path, "b.txt");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "1\n"
+        );
+
+        // 2. Staged-only stash: stage b.txt, modify a.txt unstaged, stash --staged
+        stage(dir.path(), &s(&["b.txt"])).unwrap();
+        write(&dir, "a.txt", "3\n");
+        stash_push_with(
+            dir.path(),
+            &StashOptions {
+                message: "staged b".into(),
+                staged_only: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let st = work_status(dir.path()).unwrap();
+        assert!(st.staged.is_empty());
+        assert_eq!(st.unstaged.len(), 1);
+        assert_eq!(st.unstaged[0].path, "a.txt");
+
+        // 3. Keep-index stash: stage a.txt, edit b.txt unstaged, stash --keep-index
+        stage(dir.path(), &s(&["a.txt"])).unwrap();
+        write(&dir, "b.txt", "3\n");
+        stash_push_with(
+            dir.path(),
+            &StashOptions {
+                message: "keep staged".into(),
+                keep_index: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let st = work_status(dir.path()).unwrap();
+        assert_eq!(st.staged.len(), 1);
+        assert_eq!(st.staged[0].path, "a.txt");
+        assert!(st.unstaged.is_empty());
+    }
+
+    #[test]
+    fn push_new_branch_to_origin_and_delete_remote_branch() {
+        let server = tempfile::tempdir().unwrap();
+        run(server.path(), &["init", "--bare", "-q"]).unwrap();
+        let local = repo();
+        write(&local, "f.txt", "v1\n");
+        stage(local.path(), &s(&["f.txt"])).unwrap();
+        commit(local.path(), "init", false).unwrap();
+        let url = server.path().to_string_lossy().into_owned();
+        run(local.path(), &["remote", "add", "origin", &url]).unwrap();
+        sync(local.path(), SyncOp::Push, false, |_| {}).unwrap();
+
+        // Create a non-current branch that does not exist on origin
+        create_branch(local.path(), "feat/unpublished", None, false).unwrap();
+        push_branch(local.path(), "feat/unpublished", None, true, false, |_| {}).unwrap();
+
+        let refs = crate::git::refs(local.path()).unwrap();
+        let b = refs
+            .local
+            .iter()
+            .find(|b| b.name == "feat/unpublished")
+            .unwrap();
+        assert_eq!(b.upstream.as_deref(), Some("origin/feat/unpublished"));
+        assert!(refs
+            .remote
+            .iter()
+            .any(|r| r.name == "origin/feat/unpublished"));
+
+        // Delete it on origin
+        delete_remote_branch(local.path(), "origin/feat/unpublished", |_| {}).unwrap();
+        let refs = crate::git::refs(local.path()).unwrap();
+        assert!(!refs
+            .remote
+            .iter()
+            .any(|r| r.name == "origin/feat/unpublished"));
+    }
+
+    #[test]
+    fn batch_delete_and_rename_branches() {
+        let dir = repo();
+        write(&dir, "a.txt", "1\n");
+        stage(dir.path(), &s(&["a.txt"])).unwrap();
+        commit(dir.path(), "init", false).unwrap();
+
+        // merged branch
+        create_branch(dir.path(), "merged-1", None, false).unwrap();
+        // unmerged branch
+        create_branch(dir.path(), "unmerged-1", None, true).unwrap();
+        write(&dir, "u.txt", "u\n");
+        stage(dir.path(), &s(&["u.txt"])).unwrap();
+        commit(dir.path(), "unmerged commit", false).unwrap();
+        checkout(dir.path(), "master", false)
+            .or_else(|_| checkout(dir.path(), "main", false))
+            .unwrap();
+
+        // rename merged-1 -> merged-renamed
+        rename_branch(dir.path(), "merged-1", "merged-renamed").unwrap();
+        let refs = crate::git::refs(dir.path()).unwrap();
+        assert!(refs.local.iter().any(|b| b.name == "merged-renamed"));
+        assert!(!refs.local.iter().any(|b| b.name == "merged-1"));
+
+        // batch delete without force: merged-renamed deleted, unmerged-1 reported as unmerged
+        let res = delete_branches(dir.path(), &s(&["merged-renamed", "unmerged-1"]), false);
+        assert_eq!(res.deleted, s(&["merged-renamed"]));
+        assert_eq!(res.unmerged, s(&["unmerged-1"]));
+        assert!(res.failed.is_empty());
+
+        // force-delete unmerged-1
+        let res2 = delete_branches(dir.path(), &res.unmerged, true);
+        assert_eq!(res2.deleted, s(&["unmerged-1"]));
+        assert!(res2.unmerged.is_empty());
     }
 }

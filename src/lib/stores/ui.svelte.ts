@@ -17,6 +17,10 @@ class Ui {
   issuesView = $state<'list' | 'board' | 'table'>(savedView())
   branchSwitcherOpen = $state(false)
   stashDialogOpen = $state(false)
+  /** Pre-selected file paths when opening the Stash dialog from ChangesView. */
+  stashPaths = $state<string[] | null>(null)
+  /** Local branch currently being renamed in the RenameBranchDialog. */
+  renameBranch = $state<string | null>(null)
   /** Right-click menu on a commit. */
   commitMenu = $state<{ commit: CommitInfo; x: number; y: number } | null>(null)
   /** Small "name it" dialog for creating a branch or tag at a commit. */
@@ -34,6 +38,7 @@ class Ui {
     name: string
     remote: boolean
     current?: boolean
+    upstream?: string | null
     x: number
     y: number
   } | null>(null)
@@ -41,8 +46,15 @@ class Ui {
   mergeDialog = $state<{ mode: 'merge' | 'rebase'; branch: string | null } | null>(null)
   /** Options menu of the Pull button (merge / rebase / fast-forward only, autostash). */
   pullMenu = $state<{ x: number; y: number } | null>(null)
+  /** Options menu of the Push button (publish to origin, push, force push). */
+  pushMenu = $state<{ x: number; y: number } | null>(null)
   /** Transient message shown in the status banner (branch ops etc.). */
   notice = $state<{ kind: 'ok' | 'error'; text: string } | null>(null)
+
+  openStash(paths: string[] | null = null) {
+    this.stashPaths = paths && paths.length ? paths : null
+    this.stashDialogOpen = true
+  }
 }
 
 export const ui = new Ui()

@@ -79,12 +79,37 @@
         run: () => sync.run(op),
       })),
       {
+        id: 'publish-branch',
+        label: repo.summary?.branch
+          ? `Publish “${repo.summary.branch}” to origin (git push -u)`
+          : 'Publish current branch to origin',
+        group: 'Git',
+        disabled: busy || !repo.summary?.branch,
+        run: () => repo.summary?.branch && sync.run('push'),
+      },
+      {
+        id: 'force-push',
+        label: 'Force push current branch (--force-with-lease)',
+        group: 'Git',
+        disabled: busy || !repo.summary?.branch,
+        run: () => sync.run('push', true),
+      },
+      {
         id: 'branch',
         label: 'Switch or create branch',
         group: 'Git',
         hint: 'Ctrl+B',
         disabled: busy,
         run: () => (ui.branchSwitcherOpen = true),
+      },
+      {
+        id: 'rename-branch',
+        label: 'Rename current branch',
+        group: 'Git',
+        disabled: busy || !repo.summary?.branch,
+        run: () => {
+          if (repo.summary?.branch) ui.renameBranch = repo.summary.branch
+        },
       },
       {
         id: 'merge',
@@ -102,10 +127,10 @@
       },
       {
         id: 'stash',
-        label: 'Stash working changes',
+        label: 'Stash working changes (all, staged, or specific files)',
         group: 'Git',
         disabled: busy,
-        run: () => (ui.stashDialogOpen = true),
+        run: () => ui.openStash(),
       },
       {
         id: 'stage',

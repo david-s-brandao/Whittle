@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { changes } from '../stores/changes.svelte'
   import { dock, DOCK_MIN, type DockTab } from '../stores/dock.svelte'
   import { logs } from '../stores/logs.svelte'
   import { repo } from '../stores/repo.svelte'
@@ -22,9 +23,9 @@
     },
     terminal: { label: 'Terminal', icon: 'terminal', hint: 'Terminal in this repository (Ctrl+`)' },
     logs: {
-      label: 'Logs',
-      icon: 'file-text',
-      hint: 'Output of the checks you ran (pre-commit hook)',
+      label: 'Hooks',
+      icon: 'shield',
+      hint: 'Run or skip git hooks (pre-commit) and inspect their output',
     },
     issues: { label: 'Issues', icon: 'issue', hint: 'Issues and board' },
     pulls: { label: 'Pull requests', icon: 'pr', hint: 'Pull requests' },
@@ -141,6 +142,9 @@
             <span class="size-2 rounded-full bg-del"></span>
           {:else if tab === 'logs' && logs.current?.status === 'passed'}
             <span class="size-2 rounded-full bg-add"></span>
+          {/if}
+          {#if tab === 'logs' && changes.skipHooks}
+            <span class="chip text-[10px]">skip</span>
           {/if}
           {#if tab === 'files' && repo.selected && repo.files.length}
             <span class="chip">{repo.files.length}</span>

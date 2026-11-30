@@ -79,17 +79,30 @@
       >
     {/if}
   </div>
-  {@render action(
-    'push',
-    'push',
-    'Push',
-    s?.ahead ? `${s.ahead}` : s && !s.has_upstream ? 'new' : '',
-    s?.ahead
-      ? `${s.ahead} commit(s) to push`
-      : s && !s.has_upstream
-        ? 'Publish this branch'
-        : 'Upload your commits',
-  )}
+  <div class="flex items-center">
+    {@render action(
+      'push',
+      'push',
+      s && !s.has_upstream && s.branch ? 'Publish' : 'Push',
+      s?.ahead ? `${s.ahead}` : s && !s.has_upstream ? 'new' : '',
+      s?.ahead
+        ? `${s.ahead} commit(s) to push`
+        : s && !s.has_upstream && s.branch
+          ? `Publish “${s.branch}” to origin (git push -u origin ${s.branch})`
+          : 'Upload your commits',
+    )}
+    <button
+      class="icon-btn -ml-1 h-7 w-5 rounded-l-none"
+      title="Push options: publish to origin, set upstream, force push"
+      {disabled}
+      onclick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        ui.pushMenu = { x: r.left - 120, y: r.bottom + 4 }
+      }}
+    >
+      <Icon name="chevron-down" size={12} />
+    </button>
+  </div>
   <button
     class="btn"
     title="Bring another branch into {s?.branch ??
@@ -104,7 +117,7 @@
     class="btn"
     title="Put your uncommitted changes aside (stash)"
     disabled={!projects.current}
-    onclick={() => (ui.stashDialogOpen = true)}
+    onclick={() => ui.openStash()}
   >
     <Icon name="stash" size={15} class="text-muted" /> <span class="max-xl:hidden">Stash</span>
     {#if changes.total}<span class="chip">{changes.total}</span>{/if}

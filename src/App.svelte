@@ -23,7 +23,9 @@
   import MergeDialog from './lib/components/MergeDialog.svelte'
   import OperationBanner from './lib/components/OperationBanner.svelte'
   import PullMenu from './lib/components/PullMenu.svelte'
+  import PushMenu from './lib/components/PushMenu.svelte'
   import ProjectSwitcher from './lib/components/ProjectSwitcher.svelte'
+  import RenameBranchDialog from './lib/components/RenameBranchDialog.svelte'
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte'
   import Sidebar from './lib/components/Sidebar.svelte'
   import SyncStatus from './lib/components/SyncStatus.svelte'
@@ -247,6 +249,8 @@
 <NameDialog />
 <ResetDialog />
 <PullMenu />
+<PushMenu />
+<RenameBranchDialog />
 <ShortcutsDialog />
 <MergeDialog />
 <StashDialog />

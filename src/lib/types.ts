@@ -27,6 +27,25 @@ export interface StashInfo {
   time: number
 }
 
+export interface StashOptions {
+  message: string
+  include_untracked: boolean
+  staged_only: boolean
+  keep_index: boolean
+  paths: string[]
+}
+
+export interface BatchFailure {
+  name: string
+  error: string
+}
+
+export interface BatchDeleteResult {
+  deleted: string[]
+  unmerged: string[]
+  failed: BatchFailure[]
+}
+
 /** A branch / tag name attached to a commit, drawn next to it in the history. */
 export interface RefLabel {
   id: string

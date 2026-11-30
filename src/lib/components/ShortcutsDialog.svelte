@@ -47,8 +47,9 @@
   ]
   const tips = [
     'Click a branch in the sidebar to find it in the history; double-click to check it out.',
-    'Double-click a changed file to stage or unstage it.',
-    'Right-click a branch (or use ⋯) to merge, rebase or delete it.',
+    'Ctrl+Click or Shift+Click branches in the sidebar (or click the checklist icon) to multi-select for bulk delete or publish.',
+    'Right-click a branch (or use ⋯) to publish to origin, rename, merge, rebase or delete it.',
+    'Double-click a changed file to stage or unstage it, or click its stash icon to stash just that file.',
     'Drag the line above the commit details to resize that panel.',
     'In Changes, tick lines in a diff to stage just those lines.',
   ]

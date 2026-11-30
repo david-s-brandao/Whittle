@@ -3,6 +3,7 @@
   import { commitTypes, withCommitType } from '../commitMessage'
   import { plural, splitPath, statusBadge } from '../format'
   import { changes } from '../stores/changes.svelte'
+  import { dock } from '../stores/dock.svelte'
   import { projects } from '../stores/projects.svelte'
   import { repo } from '../stores/repo.svelte'
   import { sync } from '../stores/sync.svelte'
@@ -13,8 +14,6 @@
   import Icon from './Icon.svelte'
 
   const st = $derived(changes.status)
-  let showOptions = $state(false)
-  const activeOptions = $derived(changes.amend || changes.skipHooks)
   let fileQuery = $state('')
   let advance = $state(true)
   let messageInput = $state<HTMLTextAreaElement>()
@@ -81,6 +80,14 @@
     {#if files.length}
       <div class="ml-auto flex items-center gap-1">
         {#if staged}
+          {#if fileQuery}
+            <button
+              class="btn h-6 px-2 text-[12px]"
+              disabled={changes.busy}
+              title="Open stash dialog with these filtered files pre-selected"
+              onclick={() => ui.openStash(files.map((f) => f.path))}>Stash filtered</button
+            >
+          {/if}
           <button
             class="btn h-6 px-2 text-[12px]"
             disabled={changes.busy}
@@ -88,6 +95,14 @@
             >{fileQuery ? 'Unstage filtered' : 'Unstage all'}</button
           >
         {:else}
+          {#if fileQuery}
+            <button
+              class="btn h-6 px-2 text-[12px]"
+              disabled={changes.busy}
+              title="Open stash dialog with these filtered files pre-selected"
+              onclick={() => ui.openStash(files.map((f) => f.path))}>Stash filtered</button
+            >
+          {/if}
           <button
             class="btn btn-danger h-6 px-2 text-[12px]"
             disabled={changes.busy}
@@ -127,6 +142,12 @@
           ><span class="text-faint">{dir}</span><span class="font-medium">{name}</span></span
         >
       </button>
+      <button
+        class="icon-btn icon-btn-sm invisible group-hover:visible hover:text-accent"
+        title="Stash only this file…"
+        disabled={changes.busy}
+        onclick={() => ui.openStash([f.path])}><Icon name="stash" size={13} /></button
+      >
       {#if f.status !== 'untracked' && f.status !== 'added'}
         <button
           class="icon-btn icon-btn-sm invisible group-hover:visible"
@@ -281,62 +302,70 @@
           >
         {/each}
       </div>
-      <div class="mt-3 flex gap-1.5">
+      <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+        <label
+          class="flex cursor-pointer items-center gap-1.5 select-none"
+          title="Skip pre-commit and commit-msg hooks (git commit --no-verify)"
+        >
+          <input
+            type="checkbox"
+            class="size-3.5 accent-[var(--accent)]"
+            checked={changes.skipHooks}
+            disabled={changes.busy}
+            onchange={(e) => (changes.skipHooks = e.currentTarget.checked)}
+          />
+          <span class={changes.skipHooks ? 'font-medium text-accent' : 'text-muted'}>Skip hooks</span
+          >
+        </label>
+        <label
+          class="flex cursor-pointer items-center gap-1.5 select-none"
+          title="Replace the previous commit instead of adding a new one"
+        >
+          <input
+            type="checkbox"
+            class="size-3.5 accent-[var(--accent)]"
+            checked={changes.amend}
+            disabled={changes.busy}
+            onchange={(e) => changes.setAmend(e.currentTarget.checked)}
+          />
+          <span class={changes.amend ? 'font-medium text-accent' : 'text-muted'}>Amend</span>
+        </label>
+        <button
+          type="button"
+          class="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+          title="Open the Hooks tab to run or skip pre-commit checks"
+          disabled={changes.busy}
+          onclick={() => dock.showLogs()}
+        >
+          <Icon name="shield" size={12} />
+          Hooks
+        </button>
+      </div>
+      <div class="mt-2.5 flex gap-1.5">
         <button
           class="btn btn-primary btn-lg min-w-0 flex-1 justify-center font-semibold"
           disabled={!changes.canCommit}
           onclick={() => commit()}
         >
           <Icon name="commit" />
-          <span class="truncate">{changes.busy ? 'Working…' : commitLabel}</span>
+          <span class="truncate"
+            >{changes.busy
+              ? 'Working…'
+              : changes.skipHooks
+                ? `${commitLabel} (--no-verify)`
+                : commitLabel}</span
+          >
         </button>
         <button
-          class="btn btn-outline btn-lg relative w-9 justify-center px-0 {showOptions
-            ? 'border-accent text-accent'
-            : ''}"
-          title="Commit options"
-          aria-label="Commit options"
-          aria-expanded={showOptions}
-          onclick={() => (showOptions = !showOptions)}
+          class="btn btn-outline btn-lg px-2.5 text-[12px]"
+          title="Run the repository's pre-commit hook (checks, tests…) without committing"
+          disabled={changes.busy}
+          onclick={() => changes.runChecks()}
         >
-          <Icon name="settings" size={15} />
-          {#if activeOptions}
-            <span class="absolute top-1 right-1 size-2 rounded-full bg-accent"></span>
-          {/if}
+          <Icon name="terminal" size={14} />
+          Run hooks
         </button>
       </div>
-      {#if showOptions}
-        <div class="mt-2 rounded-md border border-border bg-surface-2 p-1" role="group">
-          {#each [{ label: 'Amend last commit', hint: 'Replace the previous commit instead of adding a new one', checked: changes.amend, change: (on: boolean) => changes.setAmend(on) }, { label: 'Skip hooks', hint: 'Force commit: git commit --no-verify skips pre-commit and commit-msg checks', checked: changes.skipHooks, change: (on: boolean) => (changes.skipHooks = on) }] as opt (opt.label)}
-            <label
-              class="flex cursor-pointer items-start gap-2.5 rounded px-2 py-1.5 select-none hover:bg-hover"
-            >
-              <input
-                type="checkbox"
-                class="mt-0.5 size-3.5 accent-[var(--accent)]"
-                checked={opt.checked}
-                disabled={changes.busy}
-                onchange={(e) => opt.change(e.currentTarget.checked)}
-              />
-              <span class="min-w-0">
-                <span class="block text-[12.5px] font-medium">{opt.label}</span>
-                <span class="block text-[11px] leading-snug text-muted">{opt.hint}</span>
-              </span>
-            </label>
-          {/each}
-          <div class="mt-1 border-t border-border pt-1">
-            <button
-              class="btn w-full justify-start"
-              disabled={changes.busy}
-              title="Run the repository's pre-commit hook (checks, tests…) without committing"
-              onclick={() => changes.runChecks()}
-            >
-              <Icon name="terminal" size={14} />
-              Run checks now
-            </button>
-          </div>
-        </div>
-      {/if}
       <div class="mt-2 min-h-4 text-[12px]">
         {#if changes.error}
           <span class="whitespace-pre-wrap text-del">{changes.error}</span>

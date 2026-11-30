@@ -225,8 +225,8 @@ async fn stage_selection(
 }
 
 #[tauri::command]
-async fn stash_push(path: String, message: String, include_untracked: bool) -> CmdResult<String> {
-    blocking(move || cli::stash_push(Path::new(&path), &message, include_untracked)).await
+async fn stash_push(path: String, options: cli::StashOptions) -> CmdResult<String> {
+    blocking(move || cli::stash_push_with(Path::new(&path), &options)).await
 }
 
 #[tauri::command]
@@ -532,6 +532,82 @@ async fn create_branch(
 #[tauri::command]
 async fn delete_branch(path: String, name: String, force: bool) -> CmdResult<String> {
     blocking(move || cli::delete_branch(Path::new(&path), &name, force)).await
+}
+
+#[tauri::command]
+async fn delete_branches(
+    path: String,
+    names: Vec<String>,
+    force: bool,
+) -> CmdResult<cli::BatchDeleteResult> {
+    blocking(move || Ok::<_, String>(cli::delete_branches(Path::new(&path), &names, force))).await
+}
+
+#[tauri::command]
+async fn rename_branch(path: String, old_name: String, new_name: String) -> CmdResult<()> {
+    blocking(move || cli::rename_branch(Path::new(&path), &old_name, &new_name)).await
+}
+
+#[tauri::command]
+async fn push_branch(
+    app: tauri::AppHandle,
+    path: String,
+    branch: String,
+    remote: Option<String>,
+    set_upstream: bool,
+    force: bool,
+) -> Result<(), cli::SyncError> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        cli::push_branch(
+            Path::new(&path),
+            &branch,
+            remote.as_deref(),
+            set_upstream,
+            force,
+            |line| {
+                let _ = app.emit(
+                    "git-progress",
+                    SyncProgress {
+                        op: "push",
+                        line: line.to_string(),
+                    },
+                );
+            },
+        )
+    })
+    .await
+    .map_err(|e| cli::SyncError {
+        kind: "other",
+        message: e.to_string(),
+        details: String::new(),
+    })?
+}
+
+#[tauri::command]
+async fn delete_remote_branch(
+    app: tauri::AppHandle,
+    path: String,
+    name: String,
+) -> Result<(), cli::SyncError> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        cli::delete_remote_branch(Path::new(&path), &name, |line| {
+            let _ = app.emit(
+                "git-progress",
+                SyncProgress {
+                    op: "push",
+                    line: line.to_string(),
+                },
+            );
+        })
+    })
+    .await
+    .map_err(|e| cli::SyncError {
+        kind: "other",
+        message: e.to_string(),
+        details: String::new(),
+    })?
 }
 
 /// Suggested parent folder for clones: `~/projects` if it exists, else the home folder.
@@ -1156,6 +1232,10 @@ pub fn run() {
             checkout_branch,
             create_branch,
             delete_branch,
+            delete_branches,
+            rename_branch,
+            push_branch,
+            delete_remote_branch,
             watch_repo,
             unwatch_repo,
             default_clone_dir,

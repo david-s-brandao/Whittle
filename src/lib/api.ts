@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ask, open } from '@tauri-apps/plugin-dialog'
 import type {
+  BatchDeleteResult,
   Blame,
   CommitInfo,
   CommitMessage,
@@ -28,6 +29,7 @@ import type {
   Selection,
   Settings,
   SignatureInfo,
+  StashOptions,
   SubmoduleInfo,
   ProgressOp,
   SyncOp,
@@ -54,8 +56,8 @@ export const api = {
     invoke<FileDiff>('work_file_diff', { path, file, staged }),
   stageSelection: (path: string, file: string, unstage: boolean, selections: Selection[]) =>
     invoke<void>('stage_selection', { path, file, unstage, selections }),
-  stashPush: (path: string, message: string, includeUntracked: boolean) =>
-    invoke<string>('stash_push', { path, message, includeUntracked }),
+  stashPush: (path: string, options: StashOptions) =>
+    invoke<string>('stash_push', { path, options }),
   stashApply: (path: string, index: number, pop: boolean) =>
     invoke<string>('stash_apply', { path, index, pop }),
   stashDrop: (path: string, index: number) => invoke<string>('stash_drop', { path, index }),
@@ -201,6 +203,19 @@ export const api = {
     invoke<void>('create_branch', { path, name, start, switch: switchTo }),
   deleteBranch: (path: string, name: string, force: boolean) =>
     invoke<string>('delete_branch', { path, name, force }),
+  deleteBranches: (path: string, names: string[], force: boolean) =>
+    invoke<BatchDeleteResult>('delete_branches', { path, names, force }),
+  renameBranch: (path: string, oldName: string, newName: string) =>
+    invoke<void>('rename_branch', { path, oldName, newName }),
+  pushBranch: (
+    path: string,
+    branch: string,
+    setUpstream: boolean,
+    force = false,
+    remote: string | null = null,
+  ) => invoke<void>('push_branch', { path, branch, remote, setUpstream, force }),
+  deleteRemoteBranch: (path: string, name: string) =>
+    invoke<void>('delete_remote_branch', { path, name }),
   watchRepo: (path: string) => invoke<void>('watch_repo', { path }),
   unwatchRepo: () => invoke<void>('unwatch_repo'),
   onRepoChanged: (cb: (e: { path: string; worktree: boolean; git: boolean }) => void) =>

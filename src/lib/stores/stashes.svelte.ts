@@ -1,5 +1,6 @@
 import { api } from '../api'
-import type { StashInfo } from '../types'
+import { plural } from '../format'
+import type { StashInfo, StashOptions } from '../types'
 import { changes } from './changes.svelte'
 import { projects } from './projects.svelte'
 import { repo } from './repo.svelte'
@@ -26,9 +27,13 @@ class Stashes {
     }
   }
 
-  create(message: string, includeUntracked: boolean) {
+  create(options: StashOptions) {
     return this.#run(async (p) => {
-      await api.stashPush(p, message, includeUntracked)
+      await api.stashPush(p, options)
+      if (options.staged_only) return 'Staged changes stashed.'
+      if (options.paths.length)
+        return `Stashed ${plural(options.paths.length, 'selected file')}.`
+      if (options.keep_index) return 'Unstaged changes stashed (staged changes kept).'
       return 'Changes stashed. Your working tree is clean again.'
     })
   }

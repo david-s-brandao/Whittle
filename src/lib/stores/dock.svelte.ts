@@ -1,4 +1,3 @@
-import { logs } from './logs.svelte'
 import { ui } from './ui.svelte'
 
 export type DockTab = 'files' | 'description' | 'terminal' | 'logs' | 'issues' | 'pulls'
@@ -46,7 +45,6 @@ class Dock {
   get available(): DockTab[] {
     return TABS.filter((t) => {
       if (t === 'files' || t === 'description') return ui.view === 'history'
-      if (t === 'logs') return logs.current !== undefined
       if (t === 'issues' || t === 'pulls') return ui.view !== t
       return true
     })
